@@ -1,0 +1,120 @@
+rules_version = '2';
+
+// College Lost & Found — Firestore Security Rules
+// Paste into Firebase Console → Firestore Database → Rules, then click Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function publicStatuses() {
+      return ['VERIFIED', 'ACTIVE', 'POSSIBLE_MATCH', 'CLAIMED', 'RESOLVED'];
+    }
+
+    function openStatuses() {
+      return ['VERIFIED', 'ACTIVE', 'POSSIBLE_MATCH', 'CLAIMED'];
+    }
+
+    // ---------- users ----------
+    match /users/{userId} {
+      allow read: if (signedIn() && request.auth.uid == userId) || isAdmin();
+      // Self-registration always creates a student. Admins are promoted separately.
+      allow create: if signedIn() && request.auth.uid == userId
+        && request.resource.data.userId == userId
+        && request.resource.data.role == 'student';
+      allow update: if isAdmin()
+        || (signedIn() && request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'email', 'userId', 'createdAt']));
+    }
+
+    // ---------- report ID counter ----------
+    match /counters/reports {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.next == 1;
+      allow update: if signedIn() && request.resource.data.next == resource.data.next + 1;
+    }
+
+    // ---------- reports ----------
+    match /reports/{reportId} {
+      // Approved reports are public; pending/rejected ones are visible only to the owner and admins.
+      allow read: if resource.data.status in publicStatuses()
+        || (signedIn() && resource.data.userId == request.auth.uid)
+        || isAdmin();
+
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.reportId == reportId
+        && request.resource.data.status == 'PENDING'
+        && request.resource.data.itemName is string && request.resource.data.itemName.size() > 0
+        && request.resource.data.category is string
+        && request.resource.data.location is string
+        && request.resource.data.date is string;
+
+      // Admins can update anything. Another user can only flag an open report as CLAIMED.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.userId != request.auth.uid
+            && resource.data.status in openStatuses()
+            && request.resource.data.status == 'CLAIMED'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']));
+
+      allow delete: if isAdmin();
+
+      // Private verification details (identifying marks, serial number) — owner + admin only.
+      match /private/{docId} {
+        allow read: if isAdmin()
+          || (signedIn() && get(/databases/$(database)/documents/reports/$(reportId)).data.userId == request.auth.uid);
+        allow create: if signedIn()
+          && getAfter(/databases/$(database)/documents/reports/$(reportId)).data.userId == request.auth.uid;
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // ---------- matches (created by the matching engine during admin approval) ----------
+    match /matches/{matchId} {
+      allow read: if isAdmin()
+        || (signedIn() && (resource.data.lostUserId == request.auth.uid || resource.data.foundUserId == request.auth.uid));
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (signedIn()
+            && (resource.data.lostUserId == request.auth.uid || resource.data.foundUserId == request.auth.uid)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            && request.resource.data.status == 'DISMISSED');
+    }
+
+    // ---------- claims ----------
+    match /claims/{claimId} {
+      allow read: if isAdmin() || (signedIn() && resource.data.claimantId == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.claimantId == request.auth.uid
+        && request.resource.data.status == 'UNDER_REVIEW'
+        && request.resource.data.reportOwnerId != request.auth.uid;
+      // Claimant can only answer a "more info" request.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.claimantId == request.auth.uid
+            && resource.data.status == 'MORE_INFO_REQUIRED'
+            && request.resource.data.status == 'UNDER_REVIEW'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['verificationAnswer', 'status', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- notifications ----------
+    match /notifications/{notificationId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isAdmin() || (signedIn() && request.resource.data.userId == request.auth.uid);
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,2 @@
+import { ReportForm } from '@/components/reports/report-form'
+export default function Page(){return <main className="mx-auto max-w-3xl px-4 py-10"><p className="text-sm font-medium text-primary">Campus Lost &amp; Found</p><h1 className="mt-2 text-3xl font-bold">Report a Found Item</h1><p className="mt-2 text-muted-foreground">Help return an item to its owner. Keep unique identifying details private for verification.</p><ReportForm type="found"/></main>}
