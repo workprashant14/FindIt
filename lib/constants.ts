@@ -1,3 +1,4 @@
+
 import type { ClaimStatus, ReportStatus } from './types'
 
 export const CATEGORIES = [
@@ -81,10 +82,20 @@ export const EXTRA_DETAIL_LABELS: Record<string, string> = {
 }
 
 /** Statuses visible to everyone browsing/searching. */
-export const PUBLIC_STATUSES: ReportStatus[] = ['VERIFIED', 'ACTIVE', 'POSSIBLE_MATCH', 'CLAIMED', 'RESOLVED']
+export const PUBLIC_STATUSES: ReportStatus[] = [
+  'VERIFIED',
+  'ACTIVE',
+  'POSSIBLE_MATCH',
+  'CLAIMED',
+]
 
 /** Statuses considered "open" — still eligible for matching and claims. */
-export const OPEN_STATUSES: ReportStatus[] = ['VERIFIED', 'ACTIVE', 'POSSIBLE_MATCH', 'CLAIMED']
+export const OPEN_STATUSES: ReportStatus[] = [
+  'VERIFIED',
+  'ACTIVE',
+  'POSSIBLE_MATCH',
+  'CLAIMED',
+]
 
 export const REPORT_STATUS_LABELS: Record<ReportStatus, string> = {
   PENDING: 'Pending Review',

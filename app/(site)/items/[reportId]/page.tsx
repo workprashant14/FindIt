@@ -1,9 +1,10 @@
+
 'use client'
 
 import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { useReport } from '@/lib/hooks'
+import { useMyReports, useReport } from '@/lib/hooks'
 import { useAuth } from '@/components/providers/auth-provider'
 import { createClaim } from '@/lib/services/claims'
 import { Button } from '@/components/ui/button'
@@ -12,18 +13,27 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
-import { REPORT_STATUS_LABELS } from '@/lib/constants'
+import { OPEN_STATUSES, REPORT_STATUS_LABELS } from '@/lib/constants'
 
 export default function ItemDetailPage() {
   const params = useParams<{ reportId: string }>()
   const id = params.reportId
   const { data: r, error, isLoading } = useReport(id)
+  const { data: myReports } = useMyReports()
   const { user, profile } = useAuth()
   const router = useRouter()
 
   const [explanation, setExplanation] = useState('')
   const [answer, setAnswer] = useState('')
+  const [linkedLostReportId, setLinkedLostReportId] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const myOpenLostReports = (myReports ?? []).filter(
+    (report) =>
+      report.type === 'lost' &&
+      report.userId === user?.uid &&
+      OPEN_STATUSES.includes(report.status),
+  )
 
   async function claim(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -39,8 +49,15 @@ export default function ItemDetailPage() {
       return
     }
 
+    if (!OPEN_STATUSES.includes(r.status)) {
+      toast.error('This item is no longer available for claims.')
+      return
+    }
+
     if (explanation.trim().length < 10) {
-      toast.error('Please explain why this item belongs to you (at least 10 characters).')
+      toast.error(
+        'Please explain why this item belongs to you (at least 10 characters).',
+      )
       return
     }
 
@@ -55,7 +72,7 @@ export default function ItemDetailPage() {
         claimantName: profile.name,
         explanation: explanation.trim(),
         verificationAnswer: answer.trim() || null,
-        linkedLostReportId: null,
+        linkedLostReportId: linkedLostReportId || null,
       })
 
       console.log('[FindIt] Claim created successfully')
@@ -170,14 +187,37 @@ export default function ItemDetailPage() {
             r.status !== 'REJECTED' &&
             r.status !== 'PENDING' &&
             user?.uid !== r.userId && (
-              <form
-                onSubmit={claim}
-                className="mt-8 rounded-xl border p-6"
-              >
+              <form onSubmit={claim} className="mt-8 rounded-xl border p-6">
                 <h2 className="text-xl font-semibold">Claim this item</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Describe identifying details. An admin will verify your claim before the item is returned.
                 </p>
+
+                <div className="mt-4 space-y-2">
+                  <Label htmlFor="linked-lost-report">
+                    Link to your Lost report (optional)
+                  </Label>
+
+                  <select
+                    id="linked-lost-report"
+                    value={linkedLostReportId}
+                    onChange={(e) => setLinkedLostReportId(e.target.value)}
+                    disabled={busy}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  >
+                    <option value="">No linked Lost report</option>
+                    {myOpenLostReports.map((report) => (
+                      <option key={report.reportId} value={report.reportId}>
+                        {report.itemName} — {report.date} ({report.reportId})
+                      </option>
+                    ))}
+                  </select>
+
+                  <p className="text-xs text-muted-foreground">
+                    Select your earlier Lost report if it refers to this item.
+                    Only your own open Lost reports are shown.
+                  </p>
+                </div>
 
                 <div className="mt-4 space-y-2">
                   <Label htmlFor="claim-explanation">
